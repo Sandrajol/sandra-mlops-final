@@ -104,3 +104,107 @@ jobs:
         run: |
           docker push "${IMAGE_NAME}:${GITHUB_REF_NAME}-${GITHUB_SHA}"
           docker push "${IMAGE_NAME}:${GITHUB_REF_NAME}"
+
+
+  deploy:
+    name: Desplegar en Azure
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Conectar con Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Instalar extensión de Container Apps
+        run: az extension add --name containerapp --upgrade --allow-preview true
+
+      - name: Crear o actualizar la aplicación
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          case "$GITHUB_REF_NAME" in
+            dev|prod) ENTORNO="$GITHUB_REF_NAME" ;;
+            *) echo "Rama no permitida"; exit 1 ;;
+          esac
+
+          GRUPO="rg-sandra-mlops-final"
+          APP="iris-sandra-${ENTORNO}"
+          IDENTIDAD="id-iris-${ENTORNO}"
+          IMAGEN="${IMAGE_NAME}:${ENTORNO}-${GITHUB_SHA}"
+
+          ID_IDENTIDAD=$(az identity show \
+            --name "$IDENTIDAD" \
+            --resource-group "$GRUPO" \
+            --query id --output tsv)
+
+          CLIENT_ID=$(az identity show \
+            --name "$IDENTIDAD" \
+            --resource-group "$GRUPO" \
+            --query clientId --output tsv)
+
+          EXISTE=$(az containerapp list \
+            --resource-group "$GRUPO" \
+            --query "[?name=='${APP}'].name" --output tsv)
+
+          if [ -z "$EXISTE" ]; then
+            az containerapp create \
+              --name "$APP" \
+              --resource-group "$GRUPO" \
+              --environment env-sandra-mlops-final \
+              --workload-profile-name Consumption \
+              --image "$IMAGEN" \
+              --ingress external \
+              --target-port 8080 \
+              --transport http \
+              --revisions-mode single \
+              --cpu 0.5 \
+              --memory 1.0Gi \
+              --min-replicas 0 \
+              --max-replicas 1 \
+              --user-assigned "$ID_IDENTIDAD" \
+              --env-vars \
+                "APP_ENV=$ENTORNO" \
+                "STORAGE_ACCOUNT=$STORAGE_ACCOUNT" \
+                "AZURE_CLIENT_ID=$CLIENT_ID" \
+              --output none
+          else
+            az containerapp update \
+              --name "$APP" \
+              --resource-group "$GRUPO" \
+              --image "$IMAGEN" \
+              --min-replicas 0 \
+              --max-replicas 1 \
+              --set-env-vars \
+                "APP_ENV=$ENTORNO" \
+                "STORAGE_ACCOUNT=$STORAGE_ACCOUNT" \
+                "AZURE_CLIENT_ID=$CLIENT_ID" \
+              --output none
+          fi
+
+          HOST=$(az containerapp show \
+            --name "$APP" \
+            --resource-group "$GRUPO" \
+            --query properties.configuration.ingress.fqdn \
+            --output tsv)
+
+          echo "APP_URL=https://${HOST}" >> "$GITHUB_ENV"
+          echo "### Aplicación ${ENTORNO}" >> "$GITHUB_STEP_SUMMARY"
+          echo "https://${HOST}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Comprobar el estado de la aplicación
+        run: |
+          curl --fail --show-error --silent \
+            --retry 12 \
+            --retry-delay 10 \
+            --retry-all-errors \
+            --connect-timeout 15 \
+            --max-time 60 \
+            "${APP_URL}/health"
