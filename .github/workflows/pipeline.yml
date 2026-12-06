@@ -122,8 +122,14 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Instalar extensión de Container Apps
-        run: az extension add --name containerapp --upgrade --allow-preview true
+      - name: Usar Container Apps integrado en Azure CLI
+        shell: bash
+        run: |
+          az config set extension.use_dynamic_install=no
+          if az extension show --name containerapp > /dev/null 2>&1; then
+            az extension remove --name containerapp
+          fi
+          az version
 
       - name: Crear o actualizar la aplicación
         shell: bash
