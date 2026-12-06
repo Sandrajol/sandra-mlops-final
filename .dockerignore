@@ -1,0 +1,27 @@
+# Control de versiones y entorno local
+.git/
+.venv/
+.vscode/
+__pycache__/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+
+# Credenciales
+.env
+.env.*
+!.env.example
+
+# Datos y pruebas: no forman parte del servicio
+datos_prueba/
+tests/
+preparar_modelo.py
+requirements-modelo.txt
+
+# Historiales descargados
+predicciones*.txt
+
+# Incluir únicamente los artefactos verificados que utiliza la aplicación
+artefactos/*
+!artefactos/modelo.onnx
+!artefactos/metadata.json
