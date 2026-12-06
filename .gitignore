@@ -1,0 +1,17 @@
+# Entorno virtual
+.venv/
+
+# Archivos temporales de Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Modelos y datos preparados localmente
+*.onnx
+artefactos/
+datos_prueba/
+
+# Credenciales y configuración privada
+.env
+.env.*
+!.env.example
